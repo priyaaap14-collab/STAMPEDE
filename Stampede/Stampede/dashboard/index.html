@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>CrowdSafe — Stampede Detection System</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  :root {
+    --bg:      #0a0e1a;
+    --panel:   #111827;
+    --border:  #1f2d45;
+    --accent:  #3b82f6;
+    --safe:    #22c55e;
+    --warn:    #f59e0b;
+    --crit:    #ef4444;
+    --text:    #e2e8f0;
+    --muted:   #64748b;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:'Segoe UI',sans-serif;display:flex;min-height:100vh}
+
+  /* ── sidebar ── */
+  #sidebar{width:220px;background:var(--panel);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;padding:20px 0;flex-shrink:0}
+  .logo{padding:0 20px 24px;font-size:1.2rem;font-weight:700;color:var(--accent);
+    border-bottom:1px solid var(--border);margin-bottom:16px}
+  .logo span{color:var(--crit)}
+  .nav-item{padding:12px 20px;cursor:pointer;display:flex;align-items:center;gap:10px;
+    font-size:.9rem;border-left:3px solid transparent;transition:.2s}
+  .nav-item:hover{background:#1e293b}
+  .nav-item.active{border-left-color:var(--accent);background:#1e293b;color:var(--accent)}
+  .badge{background:var(--crit);color:#fff;border-radius:10px;padding:1px 7px;font-size:.75rem;margin-left:auto}
+
+  /* ── main ── */
+  #main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+  .topbar{background:var(--panel);border-bottom:1px solid var(--border);
+    padding:12px 24px;display:flex;align-items:center;justify-content:space-between}
+  .topbar h1{font-size:1.1rem;font-weight:600}
+  .api-dot{width:10px;height:10px;border-radius:50%;background:var(--muted);display:inline-block;margin-right:6px}
+  .api-dot.live{background:var(--safe);box-shadow:0 0 6px var(--safe)}
+  #simulate-btn{background:var(--crit);color:#fff;border:none;padding:8px 18px;
+    border-radius:6px;cursor:pointer;font-weight:600;font-size:.85rem}
+  #simulate-btn:hover{opacity:.85}
+
+  .page{display:none;padding:24px;overflow-y:auto;flex:1}
+  .page.active{display:block}
+
+  /* ── cards ── */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:24px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:20px;position:relative;overflow:hidden}
+  .card h3{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px}
+  .card .val{font-size:2.2rem;font-weight:700}
+  .card .sub{font-size:.8rem;color:var(--muted);margin-top:4px}
+  .card.safe  .val{color:var(--safe)}
+  .card.warn  .val{color:var(--warn)}
+  .card.crit  .val{color:var(--crit)}
+
+  /* ── chart boxes ── */
+  .chart-box{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:20px;margin-bottom:24px}
+  .chart-box h2{font-size:.95rem;font-weight:600;margin-bottom:16px;color:var(--muted)}
+  .chart-box canvas{max-height:220px}
+
+  /* ── zone grid ── */
+  .zones{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:24px}
+  .zone-card{background:var(--panel);border:2px solid var(--border);border-radius:10px;padding:16px;transition:.3s}
+  .zone-card.safe {border-color:var(--safe)}
+  .zone-card.warn {border-color:var(--warn)}
+  .zone-card.crit {border-color:var(--crit)}
+  .zone-name{font-weight:600;margin-bottom:8px}
+  .zone-risk{font-size:.85rem;font-weight:700;padding:3px 10px;border-radius:12px;display:inline-block}
+  .zone-risk.safe{background:#14532d;color:var(--safe)}
+  .zone-risk.warn{background:#78350f;color:var(--warn)}
+  .zone-risk.crit{background:#7f1d1d;color:var(--crit)}
+  .zone-bar{height:8px;background:#1e293b;border-radius:4px;margin-top:10px;overflow:hidden}
+  .zone-bar-fill{height:100%;border-radius:4px;transition:width .6s}
+
+  /* ── alerts ── */
+  .alert-item{background:var(--panel);border:1px solid var(--border);border-radius:8px;
+    padding:14px 16px;margin-bottom:10px;display:flex;align-items:center;gap:12px}
+  .alert-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+  .alert-dot.safe{background:var(--safe)}
+  .alert-dot.warn{background:var(--warn)}
+  .alert-dot.crit{background:var(--crit);animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+  .alert-msg{flex:1;font-size:.9rem}
+  .alert-time{font-size:.75rem;color:var(--muted)}
+  .resolve-btn{background:#1e293b;color:var(--text);border:1px solid var(--border);
+    padding:4px 12px;border-radius:4px;cursor:pointer;font-size:.8rem}
+  .resolve-btn:hover{background:var(--border)}
+
+  /* ── heatmap ── */
+  .heatmap-svg{width:100%;max-width:560px;display:block;margin:0 auto 20px}
+  .slider-wrap{text-align:center;margin-bottom:24px}
+  .slider-wrap input{width:60%;accent-color:var(--accent)}
+
+  /* ── notification popup ── */
+  #notif{position:fixed;top:20px;right:20px;background:#7f1d1d;border:1px solid var(--crit);
+    color:#fff;padding:14px 20px;border-radius:8px;font-weight:600;
+    opacity:0;transition:.4s;z-index:999;pointer-events:none;max-width:280px}
+  #notif.show{opacity:1}
+
+  /* ── analytics ── */
+  .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px;margin-bottom:24px}
+  .stat-box{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:20px;text-align:center}
+  .stat-box .big{font-size:2.4rem;font-weight:700;color:var(--accent)}
+  .stat-box .lbl{font-size:.8rem;color:var(--muted);margin-top:4px}
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:640px){.two-col{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════ SIDEBAR ═══════════════════════════ -->
+<nav id="sidebar">
+  <div class="logo">Crowd<span>Safe</span> 🚨</div>
+  <div class="nav-item active" onclick="showPage('dashboard',this)">📊 Live Dashboard</div>
+  <div class="nav-item" onclick="showPage('alerts',this)">🔔 Alert Center <span class="badge" id="badge">0</span></div>
+  <div class="nav-item" onclick="showPage('heatmap',this)">🗺️ Zone Heatmap</div>
+  <div class="nav-item" onclick="showPage('analytics',this)">📈 Analytics</div>
+</nav>
+
+<!-- ═══════════════════════════ MAIN ══════════════════════════════ -->
+<div id="main">
+  <div class="topbar">
+    <h1 id="page-title">Live Dashboard</h1>
+    <div style="display:flex;align-items:center;gap:16px">
+      <span><span class="api-dot" id="api-dot"></span><span id="api-label" style="font-size:.85rem">Connecting…</span></span>
+      <button id="simulate-btn" onclick="simulateRisk()">⚡ Simulate Risk</button>
+    </div>
+  </div>
+
+  <!-- ── DASHBOARD PAGE ── -->
+  <div id="page-dashboard" class="page active">
+
+    <div class="cards">
+      <div class="card" id="card-count"><h3>People Detected</h3><div class="val" id="val-count">—</div><div class="sub">Current frame</div></div>
+      <div class="card" id="card-density"><h3>Crowd Density</h3><div class="val" id="val-density">—</div><div class="sub">% of capacity</div></div>
+      <div class="card" id="card-risk"><h3>Risk Level</h3><div class="val" id="val-risk">—</div><div class="sub" id="sub-risk">Initialising…</div></div>
+      <div class="card" id="card-frame"><h3>Frames Processed</h3><div class="val" id="val-frame" style="color:var(--accent)">—</div><div class="sub">By AI engine</div></div>
+    </div>
+    <div class="chart-box">
+      <h2>Live People Count</h2>
+      <canvas id="live-chart"></canvas>
+    </div>
+    <div class="zones" id="zone-list"></div>
+    <div>
+      <h2 style="margin-bottom:12px;font-size:.95rem;color:var(--muted)">Recent Alerts</h2>
+      <div id="recent-alerts"></div>
+    </div>
+  </div>
+
+  <!-- ── ALERT CENTER PAGE ── -->
+  <div id="page-alerts" class="page">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <h2 style="font-size:1rem">All Alerts <span id="alert-count-label" style="color:var(--muted);font-size:.85rem"></span></h2>
+      <button onclick="clearAlerts()" style="background:var(--border);color:var(--text);border:none;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:.85rem">Clear All</button>
+    </div>
+    <div id="alert-feed"></div>
+  </div>
+
+  <!-- ── ZONE HEATMAP PAGE ── -->
+  <div id="page-heatmap" class="page">
+    <div class="slider-wrap">
+      <label style="display:block;margin-bottom:8px;color:var(--muted);font-size:.9rem">Crowd Simulation: <b id="sim-val">50</b>%</label>
+      <input type="range" min="0" max="100" value="50" id="crowd-slider" oninput="updateHeatmap(this.value)"/>
+    </div>
+    <svg class="heatmap-svg" viewBox="0 0 560 340" id="heatmap-svg">
+      <rect width="560" height="340" rx="12" fill="#111827" stroke="#1f2d45"/>
+      <text x="280" y="30" text-anchor="middle" fill="#64748b" font-size="13">Station Floor Plan</text>
+      <!-- Zone A -->
+      <rect id="hz-a" x="20"  y="50" width="240" height="130" rx="8" fill="#22c55e33" stroke="#22c55e" stroke-width="2"/>
+      <text id="ht-a" x="140" y="110" text-anchor="middle" fill="#e2e8f0" font-size="13" font-weight="bold">Zone A — Main Gate</text>
+      <text id="hc-a" x="140" y="130" text-anchor="middle" fill="#22c55e" font-size="18" font-weight="bold">SAFE</text>
+      <!-- Zone B -->
+      <rect id="hz-b" x="300" y="50" width="240" height="130" rx="8" fill="#22c55e33" stroke="#22c55e" stroke-width="2"/>
+      <text id="ht-b" x="420" y="110" text-anchor="middle" fill="#e2e8f0" font-size="13" font-weight="bold">Zone B — Platform 1</text>
+      <text id="hc-b" x="420" y="130" text-anchor="middle" fill="#22c55e" font-size="18" font-weight="bold">SAFE</text>
+      <!-- Zone C -->
+      <rect id="hz-c" x="20"  y="200" width="240" height="120" rx="8" fill="#22c55e33" stroke="#22c55e" stroke-width="2"/>
+      <text id="ht-c" x="140" y="258" text-anchor="middle" fill="#e2e8f0" font-size="13" font-weight="bold">Zone C — Concourse</text>
+      <text id="hc-c" x="140" y="280" text-anchor="middle" fill="#22c55e" font-size="18" font-weight="bold">SAFE</text>
+      <!-- Zone D -->
+      <rect id="hz-d" x="300" y="200" width="240" height="120" rx="8" fill="#22c55e33" stroke="#22c55e" stroke-width="2"/>
+      <text id="ht-d" x="420" y="258" text-anchor="middle" fill="#e2e8f0" font-size="13" font-weight="bold">Zone D — Exit Tunnel</text>
+      <text id="hc-d" x="420" y="280" text-anchor="middle" fill="#22c55e" font-size="18" font-weight="bold">SAFE</text>
+    </svg>
+    <div class="zones" id="heatmap-zone-cards"></div>
+  </div>
+
+  <!-- ── ANALYTICS PAGE ── -->
+  <div id="page-analytics" class="page">
+    <div class="stat-row">
+      <div class="stat-box"><div class="big" id="an-incidents">0</div><div class="lbl">Critical Incidents Detected</div></div>
+      <div class="stat-box"><div class="big" id="an-prevented" style="color:var(--safe)">0</div><div class="lbl">Estimated Lives Protected</div></div>
+      <div class="stat-box"><div class="big" id="an-uptime" style="color:var(--warn)">0s</div><div class="lbl">System Uptime</div></div>
+      <div class="stat-box"><div class="big" id="an-frames" style="color:var(--accent)">0</div><div class="lbl">Total Frames Analysed</div></div>
+    </div>
+    <div class="two-col">
+      <div class="chart-box"><h2>Density Trend (last 30 readings)</h2><canvas id="trend-chart"></canvas></div>
+      <div class="chart-box"><h2>Risk Distribution</h2><canvas id="pie-chart"></canvas></div>
+    </div>
+    <div class="chart-box"><h2>Incidents per Session (simulated)</h2><canvas id="bar-chart"></canvas></div>
+  </div>
+
+</div><!-- /main -->
+
+<!-- notification popup -->
+<div id="notif"></div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════════════════════════
+const API = "http://localhost:5000";
+let apiLive = false;
+let alerts  = [];
+let critCount = 0, safeCount = 0, warnCount = 0;
+let frames = 0;
+const startTime = Date.now();
+
+// ── mock data generator ──────────────────────────────────────────
+function mockStatus() {
+  const cov = Math.abs(Math.sin(frames/20)*40 + Math.random()*15);
+  const r   = cov<15?"SAFE":cov<35?"WARNING":"CRITICAL";
+  return {
+    detected:   Math.floor(cov/3),
+    estimated:  Math.floor(cov/2),
+    density:    +cov.toFixed(1),
+    risk_level: r,
+    frame:      frames++,
+    count:      Math.floor(cov/3),
+    capacity:   100
+  };
+}
+function mockZones() {
+  return ["Zone A — Main Gate","Zone B — Platform 1","Zone C — Concourse","Zone D — Exit Tunnel"]
+    .map(z=>{const s=mockStatus();return{zone:z,...s}});
+}
+
+// ── fetch helpers ─────────────────────────────────────────────────
+async function fetchStatus() {
+  try {
+    const r = await fetch(`${API}/api/status`,{signal:AbortSignal.timeout(1500)});
+    const d = await r.json();
+    apiLive = true; return d;
+  } catch { apiLive = false; return mockStatus(); }
+}
+async function fetchZones() {
+  try {
+    const r = await fetch(`${API}/api/zones`,{signal:AbortSignal.timeout(1500)});
+    return await r.json();
+  } catch { return mockZones(); }
+}
+async function fetchHistory() {
+  try {
+    const r = await fetch(`${API}/api/history`,{signal:AbortSignal.timeout(1500)});
+    return await r.json();
+  } catch { return []; }
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  UI HELPERS
+// ══════════════════════════════════════════════════════════════════
+function riskClass(r){return r==="SAFE"?"safe":r==="WARNING"?"warn":"crit"}
+function riskColor(r){return r==="SAFE"?"#22c55e":r==="WARNING"?"#f59e0b":"#ef4444"}
+
+function setCard(id,val,risk){
+  document.getElementById(id).className="card "+riskClass(risk);
+  document.getElementById("val-"+id.replace("card-","")).textContent=val;
+}
+
+function showNotif(msg){
+  const el=document.getElementById("notif");
+  el.textContent=msg; el.classList.add("show");
+  setTimeout(()=>el.classList.remove("show"),4000);
+}
+
+function addAlert(msg,risk){
+  const ts=new Date().toLocaleTimeString();
+  alerts.unshift({msg,risk,ts,id:Date.now()});
+  if(alerts.length>50) alerts.pop();
+  renderAlerts();
+  updateBadge();
+  if(risk==="CRITICAL") showNotif("🚨 CRITICAL: "+msg);
+}
+
+function renderAlerts(){
+  const feed=document.getElementById("alert-feed");
+  const recent=document.getElementById("recent-alerts");
+  const html=alerts.map(a=>`
+    <div class="alert-item" id="al-${a.id}">
+      <div class="alert-dot ${riskClass(a.risk)}"></div>
+      <div class="alert-msg"><b>[${a.risk}]</b> ${a.msg}</div>
+      <div class="alert-time">${a.ts}</div>
+      <button class="resolve-btn" onclick="resolveAlert(${a.id})">Resolve</button>
+    </div>`).join("");
+  if(feed) feed.innerHTML=html||"<p style='color:var(--muted);padding:20px'>No alerts yet.</p>";
+  if(recent) recent.innerHTML=alerts.slice(0,3).map(a=>`
+    <div class="alert-item">
+      <div class="alert-dot ${riskClass(a.risk)}"></div>
+      <div class="alert-msg"><b>[${a.risk}]</b> ${a.msg}</div>
+      <div class="alert-time">${a.ts}</div>
+    </div>`).join("")||"<p style='color:var(--muted)'>No recent alerts.</p>";
+  document.getElementById("alert-count-label").textContent=`(${alerts.length} total)`;
+}
+
+function resolveAlert(id){
+  alerts=alerts.filter(a=>a.id!==id);
+  renderAlerts(); updateBadge();
+}
+function clearAlerts(){alerts=[];renderAlerts();updateBadge();}
+function updateBadge(){
+  const n=alerts.filter(a=>a.risk==="CRITICAL").length;
+  document.getElementById("badge").textContent=n||"";
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  CHARTS
+// ══════════════════════════════════════════════════════════════════
+const liveLabels=[],liveData=[];
+const liveChart = new Chart(document.getElementById("live-chart"),{
+  type:"line",
+  data:{labels:liveLabels,datasets:[{
+    label:"People",data:liveData,
+    borderColor:"#3b82f6",backgroundColor:"rgba(59,130,246,.15)",
+    tension:.4,fill:true,pointRadius:2
+  }]},
+  options:{responsive:true,plugins:{legend:{display:false}},
+    scales:{y:{min:0,grid:{color:"#1f2d45"},ticks:{color:"#64748b"}},
+            x:{grid:{color:"#1f2d45"},ticks:{color:"#64748b",maxTicksLimit:8}}}}
+});
+
+const trendChart = new Chart(document.getElementById("trend-chart"),{
+  type:"line",
+  data:{labels:[],datasets:[{label:"Density %",data:[],borderColor:"#f59e0b",
+    backgroundColor:"rgba(245,158,11,.1)",tension:.4,fill:true}]},
+  options:{responsive:true,plugins:{legend:{display:false}},
+    scales:{y:{min:0,max:100,grid:{color:"#1f2d45"},ticks:{color:"#64748b"}},
+            x:{grid:{color:"#1f2d45"},ticks:{color:"#64748b"}}}}
+});
+
+const pieChart = new Chart(document.getElementById("pie-chart"),{
+  type:"doughnut",
+  data:{labels:["Safe","Warning","Critical"],
+    datasets:[{data:[1,0,0],backgroundColor:["#22c55e","#f59e0b","#ef4444"],borderWidth:0}]},
+  options:{responsive:true,plugins:{legend:{labels:{color:"#e2e8f0"}}}}
+});
+
+const barChart = new Chart(document.getElementById("bar-chart"),{
+  type:"bar",
+  data:{labels:["Run 1","Run 2","Run 3","Run 4","Run 5","Run 6","Run 7"],
+    datasets:[{label:"Incidents",
+      data:[2,5,1,8,3,6,4],
+      backgroundColor:"rgba(239,68,68,.7)"}]},
+  options:{responsive:true,plugins:{legend:{display:false}},
+    scales:{y:{grid:{color:"#1f2d45"},ticks:{color:"#64748b"}},
+            x:{grid:{color:"#1f2d45"},ticks:{color:"#64748b"}}}}
+});
+
+// ══════════════════════════════════════════════════════════════════
+//  ZONE RENDERING
+// ══════════════════════════════════════════════════════════════════
+function renderZones(zones){
+  const list=document.getElementById("zone-list");
+  if(!list) return;
+  list.innerHTML=zones.map(z=>{
+    const rc=riskClass(z.risk_level);
+    return `<div class="zone-card ${rc}">
+      <div class="zone-name">${z.zone}</div>
+      <span class="zone-risk ${rc}">${z.risk_level}</span>
+      <div style="font-size:.85rem;color:var(--muted);margin-top:6px">👥 ${z.count} people &nbsp;|&nbsp; 📊 ${z.density}%</div>
+      <div class="zone-bar"><div class="zone-bar-fill" style="width:${z.density}%;background:${riskColor(z.risk_level)}"></div></div>
+    </div>`;
+  }).join("");
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  HEATMAP
+// ══════════════════════════════════════════════════════════════════
+const ZONE_IDS=["a","b","c","d"];
+const ZONE_OFFSETS=[0,-3,+5,-6];
+
+function updateHeatmap(val){
+  document.getElementById("sim-val").textContent=val;
+  const base=Math.round(val/100*50);
+  ZONE_IDS.forEach((z,i)=>{
+    const c=Math.max(0,base+ZONE_OFFSETS[i]);
+    const risk=c<=10?"SAFE":c<=25?"WARNING":"CRITICAL";
+    const col=riskColor(risk);
+    const alpha=risk==="SAFE"?"33":risk==="WARNING"?"55":"77";
+    document.getElementById(`hz-${z}`).setAttribute("fill",col+alpha);
+    document.getElementById(`hz-${z}`).setAttribute("stroke",col);
+    document.getElementById(`hc-${z}`).textContent=risk;
+    document.getElementById(`hc-${z}`).setAttribute("fill",col);
+  });
+  // update cards below heatmap
+  const cards=document.getElementById("heatmap-zone-cards");
+  if(cards){
+    const zones=["Zone A — Main Gate","Zone B — Platform 1","Zone C — Concourse","Zone D — Exit Tunnel"];
+    cards.innerHTML=zones.map((z,i)=>{
+      const c=Math.max(0,base+ZONE_OFFSETS[i]);
+      const risk=c<=10?"SAFE":c<=25?"WARNING":"CRITICAL";
+      const rc=riskClass(risk);
+      return `<div class="zone-card ${rc}">
+        <div class="zone-name">${z}</div>
+        <span class="zone-risk ${rc}">${risk}</span>
+        <div style="font-size:.85rem;color:var(--muted);margin-top:6px">👥 ${c} people</div>
+      </div>`;
+    }).join("");
+  }
+}
+updateHeatmap(50);
+
+// ══════════════════════════════════════════════════════════════════
+//  MAIN POLL LOOP
+// ══════════════════════════════════════════════════════════════════
+let lastRisk="";
+async function tick(){
+  const [status, zones] = await Promise.all([fetchStatus(), fetchZones()]);
+
+  // update API indicator
+  document.getElementById("api-dot").className="api-dot"+(apiLive?" live":"");
+  document.getElementById("api-label").textContent=apiLive?"🟢 Live AI Data":"🟡 Mock Data";
+
+  // stat cards — fixed to use correct API fields
+  const peopleVal = status.detected ?? status.count ?? "—";
+  const densityVal = (status.density ?? 0) + "%";
+  setCard("card-count",   peopleVal,   status.risk_level);
+  setCard("card-density", densityVal,  status.risk_level);
+  setCard("card-risk",    status.risk_level, status.risk_level);
+  document.getElementById("val-frame").textContent = status.frame ?? frames++;
+  document.getElementById("sub-risk").textContent  =
+    status.risk_level==="CRITICAL"?"⚠️ Immediate action needed":
+    status.risk_level==="WARNING" ?"⚡ Monitor closely":"✅ All clear";
+
+  // live chart — use density coverage not raw count
+  const t=new Date().toLocaleTimeString();
+  liveLabels.push(t); liveData.push(status.density ?? 0);
+  if(liveLabels.length>30){liveLabels.shift();liveData.shift();}
+  liveChart.update("none");
+
+  // zone cards
+  renderZones(zones);
+
+ // analytics — real data
+  if(status.risk_level==="SAFE")     safeCount++;
+  if(status.risk_level==="WARNING")  warnCount++;
+  if(status.risk_level==="CRITICAL") critCount++;
+  document.getElementById("an-incidents").textContent = critCount;
+  document.getElementById("an-prevented").textContent = Math.floor(critCount*1.8);
+  document.getElementById("an-frames").textContent    = status.frame ?? frames;
+  const elapsed=Math.floor((Date.now()-startTime)/1000);
+  document.getElementById("an-uptime").textContent   = elapsed+"s";
+  pieChart.data.datasets[0].data=[safeCount,warnCount,critCount];
+  pieChart.update("none");
+
+  // trend chart
+  trendChart.data.labels.push(t);
+  trendChart.data.datasets[0].data.push(status.density);
+  if(trendChart.data.labels.length>30){trendChart.data.labels.shift();trendChart.data.datasets[0].data.shift();}
+  trendChart.update("none");
+
+  // fire alerts on risk change
+  if(status.risk_level!==lastRisk){
+    if(status.risk_level==="WARNING")  addAlert("Crowd density entering warning threshold",  "WARNING");
+    if(status.risk_level==="CRITICAL") addAlert("CRITICAL density — stampede risk elevated!","CRITICAL");
+    if(status.risk_level==="SAFE"&&lastRisk) addAlert("Crowd returned to safe levels","SAFE");
+    lastRisk=status.risk_level;
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  SIMULATE RISK BUTTON
+// ══════════════════════════════════════════════════════════════════
+function simulateRisk(){
+  addAlert("Manual simulation triggered — escalating risk","WARNING");
+  setTimeout(()=>addAlert("Zone A — Density crossing critical threshold!","CRITICAL"),1500);
+  setTimeout(()=>{
+    document.getElementById("val-risk").textContent="CRITICAL";
+    document.getElementById("card-risk").className="card crit";
+    showNotif("🚨 CRITICAL ALERT — Stampede risk detected in Zone A!");
+  },2000);
+  setTimeout(()=>addAlert("Emergency protocol activated","CRITICAL"),3000);
+  setTimeout(()=>{
+    addAlert("Crowd dispersed — returning to safe levels","SAFE");
+    document.getElementById("val-risk").textContent="SAFE";
+    document.getElementById("card-risk").className="card safe";
+  },8000);
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  NAVIGATION
+// ══════════════════════════════════════════════════════════════════
+const pageTitles={dashboard:"Live Dashboard",alerts:"Alert Center",
+                  heatmap:"Zone Heatmap",analytics:"Analytics"};
+function showPage(id,el){
+  document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
+  document.querySelectorAll(".nav-item").forEach(n=>n.classList.remove("active"));
+  document.getElementById("page-"+id).classList.add("active");
+  el.classList.add("active");
+  document.getElementById("page-title").textContent=pageTitles[id];
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  BOOT
+// ══════════════════════════════════════════════════════════════════
+tick();
+setInterval(tick, 2000);
+</script>
+</body>
+</html>
